@@ -1,0 +1,1266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paint a Sound: what a spectrogram shows and hides</title>
+<style>
+  :root {
+    --bg: #0d1015; --surface: #151a21; --surface2: #1b2230; --line: rgba(255,255,255,.07); --line2: rgba(255,255,255,.13);
+    --text: #e9edf2; --muted: #8f9aa8; --accent: #ffb454; --accent2: #6cc4ff; --radius: 14px;
+    --shadow: 0 10px 30px rgba(0,0,0,.35);
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; color: var(--text); -webkit-font-smoothing: antialiased;
+    background: radial-gradient(1100px 480px at 78% -8%, rgba(120,60,170,.20), transparent 62%), var(--bg);
+    font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+  }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 20px 24px 40px; }
+  .top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px 28px; margin-bottom: 20px; }
+  h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.02em; display: flex; align-items: center; gap: 10px; }
+  h1::before { content: ""; width: 22px; height: 22px; border-radius: 7px; background: linear-gradient(135deg, #6b2d9f, #d4483a 58%, #ffb454); }
+  h2 { font-size: 16px; font-weight: 650; margin: 0; letter-spacing: -.01em; }
+  .hint { color: var(--muted); font-weight: 400; font-size: 13px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  a { color: var(--accent2); }
+
+  /* navigation */
+  .tabs { display: flex; gap: 4px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; flex-wrap: wrap; }
+  .tab { background: transparent; border: none; border-radius: 999px; color: var(--muted); padding: 7px 16px; font-weight: 500; }
+  .tab:hover { color: var(--text); background: transparent; }
+  .tab.active { background: var(--surface2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line2); }
+
+  /* controls */
+  button, .filebtn {
+    background: var(--surface2); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px;
+    font: inherit; font-size: 14px; cursor: pointer; transition: background .15s, border-color .15s, transform .05s;
+  }
+  button:hover, .filebtn:hover { border-color: var(--line2); background: #222b3b; }
+  button:active { transform: translateY(1px); }
+  button:focus-visible, select:focus-visible, .filebtn:focus-within { outline: 2px solid var(--accent2); outline-offset: 2px; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #1a1205; font-weight: 700; }
+  button.primary:hover { background: #ffc16d; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .filebtn { display: inline-flex; align-items: center; justify-content: center; position: relative; }
+  .filebtn input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  select {
+    appearance: none; -webkit-appearance: none; width: 100%; color: var(--text); font: inherit; font-size: 14px; cursor: pointer;
+    background: var(--surface2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%238f9aa8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 12px center;
+    border: 1px solid var(--line); border-radius: 10px; padding: 8px 32px 8px 12px;
+  }
+  select:hover { border-color: var(--line2); }
+  input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 20px; margin: 0; background: transparent; }
+  input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: rgba(255,255,255,.15); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%; background: var(--accent); border: 2px solid #1a1205; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
+  input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: rgba(255,255,255,.15); }
+  input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--accent); border: 2px solid #1a1205; }
+  input[type=range]:focus-visible { outline: 2px solid var(--accent2); outline-offset: 3px; border-radius: 4px; }
+  .switch { display: flex; align-items: center; gap: 10px; position: relative; cursor: pointer; user-select: none; font-size: 14px; }
+  .switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+  .switch .track { flex: none; width: 36px; height: 20px; border-radius: 999px; background: rgba(255,255,255,.17); position: relative; transition: background .15s; }
+  .switch .track::after { content: ""; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .15s, background .15s; }
+  .switch input:checked + .track { background: var(--accent); }
+  .switch input:checked + .track::after { transform: translateX(16px); background: #1a1205; }
+  .switch input:focus-visible + .track { outline: 2px solid var(--accent2); outline-offset: 2px; }
+  .switch:has(input:disabled) { opacity: .45; cursor: not-allowed; }
+  .slider { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 8px; font-size: 14px; }
+  .slider label { grid-column: 1; grid-row: 1; }
+  .slider output { grid-column: 2; grid-row: 1; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .slider input[type=range] { grid-column: 1 / -1; grid-row: 2; }
+  .sliders { display: grid; gap: 14px; }
+  .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .fields.three { grid-template-columns: repeat(3, 1fr); }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .tools label { position: relative; text-align: center; padding: 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface2); cursor: pointer; user-select: none; font-size: 14px; transition: background .15s; }
+  .tools label:hover { border-color: var(--line2); }
+  .tools input { position: absolute; opacity: 0; pointer-events: none; }
+  .tools label:has(input:checked) { background: var(--accent); border-color: var(--accent); color: #1a1205; font-weight: 600; }
+  .tools label:has(input:focus-visible) { outline: 2px solid var(--accent2); outline-offset: 2px; }
+  .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .btns .wide { grid-column: 1 / -1; }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .seg button.on { background: var(--accent); border-color: var(--accent); color: #1a1205; font-weight: 700; }
+  .modeinfo { color: var(--muted); font-size: 13px; margin: 0; }
+
+  /* app layout */
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+  .app { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 24px; align-items: start; }
+  .side { padding: 4px 20px 8px; }
+  .sec { display: grid; gap: 12px; padding: 16px 0; border-top: 1px solid var(--line); }
+  .sec h3 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .caption { margin: 16px 0 6px; font-size: 15px; font-weight: 500; }
+  details.help { margin: 0 0 12px; }
+  details.help summary { cursor: pointer; color: var(--accent2); font-size: 13px; list-style: none; }
+  details.help summary::-webkit-details-marker { display: none; }
+  details.help summary::before { content: "?"; display: inline-grid; place-items: center; width: 16px; height: 16px; margin-right: 6px; border-radius: 50%; border: 1px solid var(--accent2); font-size: 11px; }
+  details.help ol { margin: 10px 0 0; padding-left: 20px; color: #c3cad3; font-size: 13px; }
+  details.help li { margin: 4px 0; }
+  .stage { min-width: 0; }
+  .plothead { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 8px 48px; }
+  .legend { display: flex; align-items: center; gap: 14px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+  .legbar { display: inline-flex; align-items: center; gap: 6px; }
+  .legbar i { display: inline-block; width: 110px; height: 8px; border-radius: 4px; border: 1px solid var(--line); }
+  .plot { position: relative; margin: 0 0 0 48px; border: 1px solid var(--line2); border-radius: 12px; background: #000; box-shadow: var(--shadow); }
+  .plot canvas { display: block; width: 100%; height: clamp(260px, 40vh, 460px); border-radius: 11px; touch-action: none; cursor: crosshair; }
+  .plot.ro canvas { cursor: default; height: clamp(170px, 22vh, 280px); transition: opacity .2s; }
+  .plot.ro canvas.stale { opacity: .3; }
+  #plotA.score canvas { cursor: default; }
+  .ytick { position: absolute; left: -46px; width: 40px; text-align: right; font-size: 11px; color: var(--muted); transform: translateY(-50%); }
+  .ntick { position: absolute; left: -46px; width: 40px; text-align: right; font-size: 10px; color: var(--muted); transform: translateY(-50%); }
+  #plotA.score .ytick { display: none; }
+  .xtick { position: absolute; top: 100%; font-size: 11px; color: var(--muted); transform: translateX(-50%); padding-top: 4px; white-space: nowrap; }
+  .axisspace { height: 22px; }
+  .playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent2); left: 0; display: none; pointer-events: none; box-shadow: 0 0 8px var(--accent2); z-index: 2; }
+  .placeholder { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); text-align: center; padding: 10px; pointer-events: none; }
+  #brushCursor { position: absolute; display: none; pointer-events: none; border: 1.5px solid rgba(255,255,255,.85); border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,.5); transform: translate(-50%, -50%); z-index: 3; }
+  .meta { color: var(--muted); font-size: 13px; margin: 0 0 14px 48px; min-height: 20px; }
+
+  /* floating play bar */
+  .playbar { position: sticky; bottom: 14px; z-index: 20; display: grid; gap: 10px; margin-top: 20px; padding: 12px 14px; border-radius: 16px; background: rgba(21,26,33,.92); backdrop-filter: blur(10px); border: 1px solid var(--line2); box-shadow: 0 12px 40px rgba(0,0,0,.5); }
+  .pbrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+  .playbar button.primary { padding: 10px 24px; font-size: 15px; border-radius: 999px; min-width: 112px; }
+  .status { padding: 9px 13px; border-radius: 10px; background: rgba(255,255,255,.05); font-size: 14px; }
+  .status b { color: var(--accent); }
+  .status:empty { display: none; }
+  .meterwrap { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; font-size: 13px; transition: opacity .2s; }
+  .meterwrap.stale { opacity: .35; }
+  .meter { width: 140px; height: 10px; border-radius: 5px; background: rgba(255,255,255,.1); overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #d4483a, #ffb454, #7bd88f); background-size: 140px 100%; }
+
+  /* home */
+  .hero { position: relative; overflow: hidden; border-radius: 20px; border: 1px solid var(--line2); min-height: 230px; background: #000; box-shadow: var(--shadow); }
+  .hero canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(13,16,21,.93) 0%, rgba(13,16,21,.62) 42%, rgba(13,16,21,.08) 100%); }
+  .heroText { position: relative; z-index: 1; padding: 44px 44px; max-width: 560px; }
+  .heroText h2 { font-size: 38px; line-height: 1.08; letter-spacing: -.03em; margin: 0 0 22px; font-weight: 750; }
+  .heroText button { padding: 11px 22px; border-radius: 999px; font-size: 15px; }
+  .sectitle { margin: 40px 0 16px; font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .sectitle .hint { text-transform: none; letter-spacing: 0; }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .pcard { display: flex; flex-direction: column; overflow: hidden; transition: transform .15s, border-color .15s; }
+  .pcard:hover { transform: translateY(-2px); border-color: var(--line2); }
+  .thumb { display: block; width: 100%; height: 138px; background: #000; border-bottom: 1px solid var(--line); }
+  .pcard .body { display: flex; flex-direction: column; flex: 1; padding: 16px 20px 20px; }
+  .pcard h3 { margin: 0 0 8px; font-size: 17px; letter-spacing: -.01em; }
+  .pcard p { margin: 0 0 16px; flex: 1; color: #c3cad3; font-size: 14px; }
+  .walk { list-style: none; counter-reset: step; margin: 0; padding: 0; display: grid; gap: 12px; }
+  .walk > li { counter-increment: step; position: relative; padding: 16px 20px 16px 66px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+  .walk > li::before { content: counter(step); position: absolute; left: 20px; top: 16px; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: #1a1205; font-weight: 700; }
+  .walk ul { margin: 6px 0 0; padding-left: 20px; color: #cfd5dc; }
+  .walk li li { margin: 4px 0; }
+  .about { display: grid; grid-template-columns: 1.5fr 1fr; gap: 18px; margin-top: 40px; align-items: start; }
+  .explain, .credits { padding: 4px 22px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+  .explain h2, .credits h2 { margin: 16px 0 8px; }
+  .explain p { color: #cfd5dc; }
+  .credits { font-size: 14px; }
+  .credits li { color: #cfd5dc; margin: 6px 0; }
+
+  @media (max-width: 900px) {
+    .app { grid-template-columns: 1fr; }
+    .stage { order: -1; }
+    .cards, .about { grid-template-columns: 1fr; }
+    .heroText { padding: 28px 24px; } .heroText h2 { font-size: 30px; }
+  }
+  @media (max-width: 640px) {
+    .wrap { padding: 14px 14px 30px; }
+    .plot, .meta, .plothead { margin-left: 42px; }
+    .ytick, .ntick { left: -40px; width: 34px; font-size: 10px; }
+    .plot canvas { height: 300px; } .plot.ro canvas { height: 200px; }
+    .tab { padding: 7px 11px; font-size: 13px; }
+    .playbar { padding: 8px 10px 10px; bottom: 8px; } .playbar button { padding: 7px 11px; font-size: 13px; }
+    .playbar button.primary { padding: 8px 18px; min-width: 0; } .meterwrap { margin-left: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>Paint a Sound</h1>
+    <nav class="tabs" role="tablist" aria-label="Parts of the app">
+      <button class="tab active" id="tabHome" role="tab" aria-selected="true">Home</button>
+      <button class="tab" id="tabPaint" role="tab" aria-selected="false">Part 1 &middot; Paint a sound</button>
+      <button class="tab" id="tabImage" role="tab" aria-selected="false">Part 2 &middot; Image to sound</button>
+      <button class="tab" id="tabScore" role="tab" aria-selected="false">Part 3 &middot; Image as music</button>
+    </nav>
+  </header>
+
+  <div id="panelHome">
+    <canvas id="heroCv" hidden aria-hidden="true"></canvas>
+
+    <div class="sectitle" style="margin-top:28px">The three parts</div>
+    <div class="cards">
+      <div class="card pcard">
+        <canvas class="thumb" id="th1" width="360" height="160" aria-hidden="true"></canvas>
+        <div class="body"><h3>Part 1 &middot; Paint a sound</h3><p>Draw or edit a spectrogram and hear it. Choose how the missing phase is filled in (random, aligned, Griffin-Lim, or original phase from a loaded recording) and see how close the sound you hear is to what you drew. <i>This is the core idea: what a spectrogram hides.</i></p><button data-goto="paint">Open Part 1</button></div>
+      </div>
+      <div class="card pcard">
+        <canvas class="thumb" id="th2" width="360" height="160" aria-hidden="true"></canvas>
+        <div class="body"><h3>Part 2 &middot; Image to sound</h3><p>Upload any drawing or photo and read it as a spectrogram, using the same synthesis as Part 1. Choose which pitches the top and bottom of the image stand for. Images exported from Part 1 come back unchanged, which closes the recording &rarr; picture &rarr; sound cycle.</p><button data-goto="image">Open Part 2</button></div>
+      </div>
+      <div class="card pcard">
+        <canvas class="thumb" id="th3" width="360" height="160" aria-hidden="true"></canvas>
+        <div class="body"><h3>Part 3 &middot; Image as music</h3><p>Read the image as a musical score instead: columns are steps in a rhythm grid, rows are notes of a key and scale, played by simple instruments with reverb. Compare the score (top) with the spectrogram of the sound it became (bottom) to see what each representation keeps and drops.</p><button data-goto="score">Open Part 3</button></div>
+      </div>
+    </div>
+
+    <div class="sectitle">Demo walkthrough</div>
+    <ol class="walk">
+      <li><b>Part 1: hear what phase does.</b>
+        <ul>
+          <li>Press <b>Example recording</b>, then <b>Play</b>. It sounds like the original, and the status shows a mismatch of about &minus;48 dB with a &ldquo;Full cycle&rdquo; note.</li>
+          <li>Press the <b>Random</b> phase button, which plays the same picture with random phase. The picture is identical, but the sound is rough and the mismatch is much higher (about &minus;4 dB). <i>That difference is what the spectrogram hid.</i></li>
+          <li>Press <b>Griffin-Lim</b> with <b>Iterations</b> at 1, then at 100. The phase buttons play immediately, so you can switch between them to compare. More iterations make the bottom picture and the sound closer to the original.</li>
+          <li>Press <b>Play original recording</b> to compare by ear.</li>
+        </ul></li>
+      <li><b>Part 1: draw.</b> Press <b>Example drawing</b>, or paint with the <b>Harmonics</b> brush, and press Play. Compare the top picture (what you drew) with the bottom (what the sound actually contains). Most drawings can&rsquo;t exist exactly as drawn, and the mismatch number shows how far off they are.</li>
+      <li><b>Part 2: image to sound.</b>
+        <ul>
+          <li>Open Part 2 and press <b>Example image</b>, then Play. Switch <b>Musical (log)</b> to <b>Linear frequency</b> and play again to hear what the pitch mapping changes. Upload your own drawing or photo if you like.</li>
+          <li>Optional round trip: in Part 1 press <b>Save picture (PNG)</b>, then in Part 2 choose the <b>Spectrogram picture</b> preset and upload that file. It reads back identically.</li>
+        </ul></li>
+      <li><b>Part 3: make it musical.</b>
+        <ul>
+          <li>Open Part 3, press <b>Example score image</b>, then Play (it loops). Change the <b>Instrument</b>, the <b>Key</b> and <b>Scale</b>, and the <b>Note threshold</b>, then press Play again.</li>
+          <li>Notice the two pictures: the top is a score of discrete notes, the bottom is the spectrogram of the sound they became.</li>
+        </ul></li>
+    </ol>
+    <p class="muted"><b>What to look for:</b> a spectrogram keeps the strength of each pitch but not the phase, so turning a picture back into sound requires inventing it, and each way of inventing it sounds different. The decibel figures above are from my own tests; yours will differ slightly, especially for random phase and Griffin-Lim.</p>
+
+    <div class="about">
+  <div class="explain">
+    <h2>What is going on?</h2>
+    <p>A sound is a wave. The strength and phase of every frequency can be extracted by cutting the wave into short slices and taking a Fourier transform of each. A spectrogram can be used to visualize these strengths at the different frequencies, but leaves out phase.</p>
+    <p>To turn a picture back into sound, the phase has to be generated. Random phase sounds rough, aligned phase buzzes, and Griffin-Lim repeatedly makes a sound, re-analyses it and keeps the new phase while restoring your strengths. Original phase reuses a loaded recording&rsquo;s own phase, which gives the recording back. Most drawings aren&rsquo;t the spectrogram of any real sound, so the bottom picture and the mismatch number show how far the closest real sound is from what was drawn.</p>
+    <p>Part 2 reads any image the same way. Tonal clean-up and Part 3 add musical structure: Part 3 treats the image as a score of notes on a scale, which keeps melody and rhythm but loses timbre.</p>
+  </div>
+  <div class="credits">
+    <h2>Credits and sources</h2>
+    <ul>
+      <li>Code written with support from Claude. The FFT, STFT, inverse STFT and Griffin-Lim are implemented in plain JavaScript in this one file, with no external libraries or datasets.</li>
+      <li>D. W. Griffin and J. S. Lim, "Signal estimation from modified short-time Fourier transform," <i>IEEE Trans. ASSP</i>, 1984 (the Griffin-Lim algorithm).</li>
+      <li>N. Perraudin, P. Balazs and P. L. S&oslash;ndergaard, "A fast Griffin-Lim algorithm," WASPAA 2013 (the momentum option).</li>
+      <li>Sound playback and file decoding use the browser's Web Audio API. The colour map is hand-tuned to resemble matplotlib's "inferno".</li>
+    </ul>
+  </div>
+    </div>
+  </div>
+
+  <div id="appBody">
+  <div class="app">
+    <aside class="side card">
+
+      <div id="panelPaint">
+        <p class="caption">Draw a spectrogram, then press a phase button to hear it.</p>
+        <details class="help"><summary>How it works</summary><ol>
+      <li><b>Draw</b> on the top picture (left to right is time, bottom to top is pitch, brighter is louder), or load a sound to edit its picture.</li>
+      <li>Press a <b>phase</b> button (Random, Aligned, Griffin-Lim or Original) to hear your picture with that phase.</li>
+      <li>Compare the <b>bottom picture</b>, a fresh analysis of the sound you actually heard, with your drawing.</li>
+    </ol></details>
+        <section class="sec"><h3>Brush</h3>
+          <div class="tools" role="radiogroup" aria-label="Brush">
+            <label title="Draws a pure tone or a slide"><input type="radio" name="tool" value="soft" checked><span>Soft line</span></label>
+            <label title="Draws a pitch plus its overtones, like a note on an instrument"><input type="radio" name="tool" value="harm"><span>Harmonics</span></label>
+            <label title="Paints a noisy texture, like a hiss or a drum hit"><input type="radio" name="tool" value="noise"><span>Noise</span></label>
+            <label title="Removes what you drew"><input type="radio" name="tool" value="erase"><span>Eraser</span></label>
+          </div>
+          <div class="sliders">
+            <div class="slider"><label for="size">Size</label><input id="size" type="range" min="1" max="12" step="0.5" value="2"><output id="sizeOut">2</output></div>
+            <div class="slider"><label for="strength">Loudness</label><input id="strength" type="range" min="20" max="100" step="1" value="90"><output id="strengthOut">90%</output></div>
+            <div class="slider"><label for="roll" title="How quickly the overtones above the pitch you draw get quieter">Overtone fall-off</label><input id="roll" type="range" min="0" max="30" step="1" value="10"><output id="rollOut">1.0</output></div>
+          </div>
+        </section>
+        <section class="sec"><h3>Sound</h3>
+          <div class="btns">
+            <button id="undo" title="Undo the last change (Ctrl or Cmd + Z)" disabled>Undo</button>
+            <button id="clear">Clear</button>
+            <button id="exDraw">Example drawing</button>
+            <button id="exRec">Example recording</button>
+            <label class="filebtn wide">Load audio file<input id="file" type="file" accept="audio/*"></label>
+          </div>
+        </section>
+      </div>
+
+      <div id="panelImage" hidden>
+        <p class="caption">Upload an image to read it as a spectrogram.</p>
+        <details class="help"><summary>How it works</summary><ol>
+      <li><b>Upload</b> a drawing, photo or spectrogram picture. It is stretched over the 3.5 seconds of the picture below: left to right is time, top is the highest pitch, brightness is loudness.</li>
+      <li>Adjust the <b>mapping</b> (which pitches the top and bottom of the image stand for, how dark and light are read), then press a <b>phase</b> button to hear it.</li>
+      <li>No model is trained: the image is read directly as a magnitude spectrogram and synthesized with the same inverse STFT as Part 1.</li>
+    </ol></details>
+        <section class="sec"><h3>Image</h3>
+          <div class="btns">
+            <label class="filebtn">Upload image<input id="imgFile" type="file" accept="image/*"></label>
+            <button id="exImg">Example image</button>
+          </div>
+          <span class="muted" id="imgInfo">No image yet.</span>
+        </section>
+        <section class="sec"><h3>Mapping</h3>
+          <div class="fields">
+            <div class="field"><label for="preset">Preset</label><select id="preset" aria-label="Mapping preset"><option value="photo">Drawing/photo</option><option value="spec">Spectrogram</option></select></div>
+            <div class="field"><label for="scale">Pitch scale</label><select id="scale" aria-label="Frequency scale"><option value="log">Musical (log)</option><option value="lin">Linear</option></select></div>
+          </div>
+          <label class="switch"><input id="invert" type="checkbox"><span class="track"></span><span>Dark = loud</span></label>
+          <div class="sliders">
+            <div class="slider"><label for="lowHz">Bottom of image</label><input id="lowHz" type="range" min="0" max="2000" step="5" value="110"><output id="lowOut">110 Hz</output></div>
+            <div class="slider"><label for="highHz">Top of image</label><input id="highHz" type="range" min="1000" max="11025" step="25" value="6000"><output id="highOut">6000 Hz</output></div>
+            <div class="slider"><label for="floorSl" title="Brightness below this is silence, so a noisy background stays quiet">Silence below</label><input id="floorSl" type="range" min="0" max="80" step="1" value="15"><output id="floorOut">15%</output></div>
+            <div class="slider"><label for="gammaSl" title="Above 1 makes only the brightest parts loud; below 1 makes the midtones louder">Contrast</label><input id="gammaSl" type="range" min="0.4" max="3" step="0.1" value="1"><output id="gammaOut">1.0</output></div>
+          </div>
+        </section>
+      </div>
+
+      <div id="panelScore" hidden>
+        <p class="caption">Upload an image to read it as a musical score.</p>
+        <details class="help"><summary>How it works</summary><ol>
+      <li><b>Upload</b> an image (or use the one from Part 2). It is read as a <b>score</b>: each column is a step on a rhythm grid, each row is a note of the chosen key and scale, and bright cells become notes.</li>
+      <li>Pick the key and scale, an instrument and a reverb amount. The sound loops, so you can tweak while it plays and press Play again.</li>
+      <li>Compare the <b>top picture</b> (discrete notes) with the <b>bottom picture</b> (the spectrogram of the sound they became).</li>
+    </ol></details>
+        <div id="scoreControls">
+          <section class="sec"><h3>Image</h3>
+            <div class="btns">
+              <label class="filebtn">Upload image<input id="imgFile3" type="file" accept="image/*"></label>
+              <button id="exImg3">Example score image</button>
+            </div>
+            <span class="muted" id="imgInfo3">No image yet.</span>
+          </section>
+          <section class="sec"><h3>Grid</h3>
+            <div class="fields three">
+              <div class="field"><label for="scSteps">Steps</label><select id="scSteps"><option>16</option><option selected>24</option><option>32</option><option>48</option></select></div>
+              <div class="field"><label for="scLow">Lowest note</label><select id="scLow"><option value="36">C2</option><option value="48" selected>C3</option><option value="60">C4</option></select></div>
+              <div class="field"><label for="scOct">Octaves</label><select id="scOct"><option>2</option><option selected>3</option><option>4</option></select></div>
+            </div>
+            <span class="muted" id="scBpm"></span>
+            <label class="switch"><input id="scInvert" type="checkbox"><span class="track"></span><span>Dark = loud</span></label>
+          </section>
+          <section class="sec" id="scSoundRow"><h3>Sound</h3>
+            <div class="field"><label for="scInst">Instrument</label><select id="scInst"><option value="pluck" selected>Pluck</option><option value="bell">Bell</option><option value="organ">Organ</option><option value="pad">Pad</option></select></div>
+            <label class="switch" title="Joins neighbouring bright cells on the same row into one long note (organ and pad only)"><input id="scHold" type="checkbox" checked><span class="track"></span><span>Hold long notes</span></label>
+            <label class="switch"><input id="scLoop" type="checkbox" checked><span class="track"></span><span>Loop</span></label>
+            <div class="sliders">
+              <div class="slider"><label for="scThr" title="How bright a cell must be to become a note">Note threshold</label><input id="scThr" type="range" min="5" max="95" step="1" value="45"><output id="scThrOut">45%</output></div>
+              <div class="slider"><label for="scPoly" title="Only the brightest cells in each step play">Notes at once</label><input id="scPoly" type="range" min="1" max="8" step="1" value="3"><output id="scPolyOut">3</output></div>
+              <div class="slider"><label for="scGate" title="How much of its step each note fills">Note length</label><input id="scGate" type="range" min="20" max="100" step="5" value="90"><output id="scGateOut">90%</output></div>
+              <div class="slider"><label for="scRev">Reverb</label><input id="scRev" type="range" min="0" max="70" step="5" value="25"><output id="scRevOut">25%</output></div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <div id="common">
+        <section class="sec" id="keyRow"><h3>Music</h3>
+          <div class="fields">
+            <div class="field"><label for="keySel">Key</label><select id="keySel"><option value="0">C</option><option value="1">C#</option><option value="2">D</option><option value="3">D#</option><option value="4">E</option><option value="5">F</option><option value="6">F#</option><option value="7">G</option><option value="8">G#</option><option value="9">A</option><option value="10">A#</option><option value="11">B</option></select></div>
+            <div class="field" style="grid-column:span 1"><label for="scaleSel">Scale</label><select id="scaleSel"><option value="major">Major</option><option value="minor">Minor</option><option value="pmaj" selected>Major pent.</option><option value="pmin">Minor pent.</option><option value="blues">Blues</option><option value="dorian">Dorian</option></select></div>
+          </div>
+        </section>
+        <section class="sec" id="tonalRow"><h3>Tonal</h3>
+          <label class="switch" title="Keep only the strongest peaks in each time slice and rebuild them as clean tones"><input id="tonal" type="checkbox"><span class="track"></span><span>Tonal clean-up</span></label>
+          <div class="slider"><label for="peaks">Strongest peaks</label><input id="peaks" type="range" min="1" max="16" step="1" value="5"><output id="peaksOut">5</output></div>
+          <label class="switch" title="Move each peak to the nearest note of the key and scale above"><input id="snap" type="checkbox" disabled><span class="track"></span><span>Snap to scale</span></label>
+        </section>
+        <section class="sec" id="phaseRows"><h3>Phase</h3>
+          <select id="mode" aria-label="How to fill in the phase" hidden>
+            <option value="random">Random phase</option>
+            <option value="aligned">Aligned phase (buzz)</option>
+            <option value="gl" selected>Griffin-Lim (iterated phase)</option>
+            <option value="original" id="optOrig" disabled>Original phase (needs a loaded sound)</option>
+          </select>
+          <div class="seg" id="modeBtns" role="group" aria-label="Phase method. Each button plays the picture with that phase.">
+            <button data-mode="random" title="Random phase: every wave starts at a random point, so the slices don't join up and the sound is rough.">&#9654; Random</button>
+            <button data-mode="aligned" title="Aligned phase: every wave starts together in each slice, which gives a buzz.">&#9654; Aligned</button>
+            <button data-mode="gl" title="Griffin-Lim: repeatedly make a sound, re-analyse it and keep the new phase, so the sound gets closer to the picture.">&#9654; Griffin-Lim</button>
+            <button data-mode="original" id="btnOrig" title="Original phase: reuse the phase of a loaded recording. Load a recording in Part 1 (Example recording or Load audio file) to enable." disabled>&#9654; Original</button>
+          </div>
+          <div id="glControls" class="sliders">
+            <div class="slider"><label for="iters">Iterations</label><input id="iters" type="range" min="1" max="150" step="1" value="40"><output id="itersOut">40</output></div>
+            <label class="switch"><input id="mom" type="checkbox" checked><span class="track"></span><span>Momentum</span></label>
+          </div>
+          <p class="modeinfo" id="modeinfo"></p>
+        </section>
+      </div>
+
+    </aside>
+
+    <main class="stage">
+      <div class="plothead">
+        <h2><span id="hTop">1. What you drew</span> <span class="hint" id="hTopHint">(magnitude only, no phase)</span></h2>
+        <div class="legend"><span id="legendText">Time &rarr; &nbsp; Pitch &uarr; &nbsp; Brightness = loudness</span><span class="legbar"><span>quiet</span><i></i><span>loud</span></span></div>
+      </div>
+      <div class="plot" id="plotA">
+        <canvas id="cA" aria-label="Editable spectrogram. Draw with the mouse or touch."></canvas>
+        <div id="brushCursor"></div>
+        <div class="playhead"></div>
+      </div>
+      <div class="axisspace"></div>
+      <div class="meta" id="hover">Hover over the picture to read time and frequency. Space bar plays or stops.</div>
+
+      <div class="plothead">
+        <h2>2. What the sound you hear actually contains <span class="hint">(re-analysed from the audio)</span></h2>
+        <div class="legend"><span>Time &rarr; &nbsp; Pitch &uarr; &nbsp; Brightness = loudness</span><span class="legbar"><span>quiet</span><i></i><span>loud</span></span></div>
+      </div>
+      <div class="plot ro" id="plotB">
+        <canvas id="cB" aria-label="Spectrogram of the synthesized sound"></canvas>
+        <div class="playhead"></div>
+        <div class="placeholder" id="ph">Press Play to synthesize your drawing and see its re-analysis here.</div>
+      </div>
+      <div class="axisspace"></div>
+    </main>
+  </div>
+
+  <div class="playbar">
+    <div class="pbrow">
+      <button id="play" class="primary">&#9654; Play</button>
+      <button id="playOrig" hidden>&#9654; Play original recording</button>
+      <button id="save">Save WAV</button>
+      <button id="savePng">Save picture (PNG)</button>
+      <div class="meterwrap" id="meterWrap" hidden title="How close the sound you hear is to your picture. Fuller bar = closer. (0 dB would be unrelated; lower is closer.)">
+        <span class="muted">Match to picture</span><div class="meter"><i id="meterFill"></i></div><span class="muted" id="meterVal"></span>
+      </div>
+    </div>
+    <div class="status" id="status" role="status" aria-live="polite"></div>
+  </div>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+// ===DSP-START===
+const SR = 22050, N = 1024, HOP = 256, F = 300, B = N / 2 + 1;   // 513 frequency bins, ~21.5 Hz each
+const L = (F - 1) * HOP + N;                                     // samples in one clip (~3.5 s)
+const REF = 256;                                                  // magnitude of a full-scale sine in this STFT
+
+const hann = new Float32Array(N);
+for (let i = 0; i < N; i++) hann[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N);
+const wsum = new Float32Array(L);
+for (let f = 0; f < F; f++) for (let i = 0; i < N; i++) wsum[f * HOP + i] += hann[i] * hann[i];
+
+const rev = new Uint16Array(N);
+for (let i = 0; i < N; i++) { let r = 0, x = i; for (let b = 1; b < N; b <<= 1) { r = (r << 1) | (x & 1); x >>= 1; } rev[i] = r; }
+const cosT = new Float64Array(N / 2), sinT = new Float64Array(N / 2);
+for (let k = 0; k < N / 2; k++) { cosT[k] = Math.cos(2 * Math.PI * k / N); sinT[k] = Math.sin(2 * Math.PI * k / N); }
+
+function fft(re, im, inverse) {
+  for (let i = 0; i < N; i++) { const j = rev[i]; if (j > i) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+  for (let size = 2; size <= N; size <<= 1) {
+    const half = size >> 1, step = N / size;
+    for (let i = 0; i < N; i += size) {
+      for (let j = 0, k = 0; j < half; j++, k += step) {
+        const wr = cosT[k], wi = inverse ? sinT[k] : -sinT[k];
+        const a = i + j, b = a + half;
+        const tr = re[b] * wr - im[b] * wi, ti = re[b] * wi + im[b] * wr;
+        re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+      }
+    }
+  }
+  if (inverse) for (let i = 0; i < N; i++) { re[i] /= N; im[i] /= N; }
+}
+
+const tre = new Float64Array(N), tim = new Float64Array(N);
+
+function stft(x, outRe, outIm) {
+  for (let f = 0; f < F; f++) {
+    const o = f * HOP;
+    for (let i = 0; i < N; i++) { tre[i] = x[o + i] * hann[i]; tim[i] = 0; }
+    fft(tre, tim, false);
+    const q = f * B;
+    for (let k = 0; k < B; k++) { outRe[q + k] = tre[k]; outIm[q + k] = tim[k]; }
+  }
+}
+
+function istft(Xre, Xim) {
+  const out = new Float32Array(L);
+  for (let f = 0; f < F; f++) {
+    const q = f * B, o = f * HOP;
+    for (let k = 0; k < B; k++) { tre[k] = Xre[q + k]; tim[k] = Xim[q + k]; }
+    tim[0] = 0; tim[B - 1] = 0;
+    for (let k = B; k < N; k++) { tre[k] = tre[N - k]; tim[k] = -tim[N - k]; }
+    fft(tre, tim, true);
+    for (let i = 0; i < N; i++) out[o + i] += tre[i] * hann[i];
+  }
+  for (let i = 0; i < L; i++) out[i] /= Math.max(wsum[i], 0.1);
+  return out;
+}
+
+// brightness v in [0,1] <-> magnitude, over a 60 dB range
+function vToMag(v) { return v <= 0.003 ? 0 : REF * Math.pow(10, 3 * (v - 1)); }
+function magToV(m) { if (m <= 0) return 0; const v = 1 + Math.log10(m / REF) / 3; return v < 0 ? 0 : (v > 1 ? 1 : v); }
+
+function mismatchDb(Yre, Yim, M) {
+  let num = 0, den = 0;
+  for (let i = 0; i < M.length; i++) { const m = Math.sqrt(Yre[i] * Yre[i] + Yim[i] * Yim[i]); const d = m - M[i]; num += d * d; den += M[i] * M[i]; }
+  return den > 0 ? 10 * Math.log10(Math.max(num, 1e-20) / den) : 0;
+}
+
+// Griffin-Lim, optionally with the "fast" momentum term. One call = one iteration.
+function glInit(M, Xre, Xim) {
+  return { M, cre: Float32Array.from(Xre), cim: Float32Array.from(Xim),
+           tre: Float32Array.from(Xre), tim: Float32Array.from(Xim),
+           Yre: new Float32Array(F * B), Yim: new Float32Array(F * B), mm: 0 };
+}
+function glStep(s, alpha) {
+  const x = istft(s.cre, s.cim);          // make a sound from the current guess
+  stft(x, s.Yre, s.Yim);                  // re-analyse it
+  let num = 0, den = 0;
+  for (let i = 0; i < F * B; i++) {
+    const yr = s.Yre[i], yi = s.Yim[i], m = Math.sqrt(yr * yr + yi * yi), T = s.M[i], d = m - T;
+    num += d * d; den += T * T;
+    let nr, ni;
+    if (m > 1e-9) { nr = T * yr / m; ni = T * yi / m; } else { nr = T; ni = 0; }   // keep new phase, restore your magnitude
+    s.cre[i] = nr + alpha * (nr - s.tre[i]); s.cim[i] = ni + alpha * (ni - s.tim[i]);
+    s.tre[i] = nr; s.tim[i] = ni;
+  }
+  s.mm = den > 0 ? 10 * Math.log10(Math.max(num, 1e-20) / den) : 0;
+}
+// Keep only the K strongest spectral peaks in each time slice (optionally moved onto a scale) and
+// rebuild each as a narrow, window-shaped lobe, so the picture becomes a handful of clean tones.
+function tonalize(M, K, snap) {
+  const out = new Float32Array(M.length), floor = REF * Math.pow(10, -50 / 20);
+  for (let f = 0; f < F; f++) {
+    const q = f * B, peaks = [];
+    for (let k = 1; k < B - 1; k++) {
+      const m = M[q + k];
+      if (m > floor && m > M[q + k - 1] && m >= M[q + k + 1]) peaks.push(k);
+    }
+    peaks.sort((a, b) => M[q + b] - M[q + a]);
+    for (let j = 0; j < Math.min(K, peaks.length); j++) {
+      const k = peaks[j], m = M[q + k];
+      const a = Math.log(M[q + k - 1] + 1e-9), b = Math.log(m), c = Math.log(M[q + k + 1] + 1e-9);
+      const den = a - 2 * b + c;
+      let pos = k + (den < 0 ? 0.5 * (a - c) / den : 0);
+      if (snap) pos = snap(pos * SR / N) * N / SR;
+      if (pos < 1 || pos > B - 2) continue;
+      for (let kb = Math.floor(pos - 2); kb <= Math.ceil(pos + 2); kb++) {
+        const d = Math.abs(kb - pos);
+        if (d >= 2 || kb < 0 || kb >= B) continue;
+        const v = m * (0.5 + 0.5 * Math.cos(Math.PI * d / 2));
+        if (v > out[q + kb]) out[q + kb] = v;
+      }
+    }
+  }
+  return out;
+}
+// ===DSP-END===
+
+// ===MUSIC-START===
+const SCALES = { major: [0, 2, 4, 5, 7, 9, 11], minor: [0, 2, 3, 5, 7, 8, 10], pmaj: [0, 2, 4, 7, 9],
+                 pmin: [0, 3, 5, 7, 10], blues: [0, 3, 5, 6, 7, 10], dorian: [0, 2, 3, 5, 7, 9, 10] };
+const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const midiFreq = m => 440 * Math.pow(2, (m - 69) / 12);
+const noteName = m => NOTE_NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
+
+function makeSnap(key, scale) {                     // returns hz -> nearest note of the scale, in hz
+  const set = new Set(SCALES[scale].map(i => (i + key) % 12));
+  return hz => {
+    const m = 69 + 12 * Math.log2(Math.max(hz, 1) / 440), r = Math.round(m);
+    let best = r, bd = 1e9;
+    for (let d = -3; d <= 3; d++) { const c = r + d; if (set.has(((c % 12) + 12) % 12)) { const dd = Math.abs(m - c); if (dd < bd) { bd = dd; best = c; } } }
+    return midiFreq(best);
+  };
+}
+function scaleNotes(key, scale, lowC, octs) {       // MIDI numbers from the key's root above lowC, up through the closing root
+  const out = [], root = lowC + key;
+  for (let o = 0; o < octs; o++) for (const iv of SCALES[scale]) out.push(root + 12 * o + iv);
+  out.push(root + 12 * octs);
+  return out;
+}
+
+// Image (luminance, W x H, row 0 = top) -> notes on a steps x pitches grid.
+function buildScoreNotes(lum, W, H, p) {
+  const pitches = scaleNotes(p.key, p.scale, p.lowC, p.octs), R = pitches.length, S = p.steps;
+  const val = new Float32Array(S * R);
+  for (let s = 0; s < S; s++) {
+    const x0 = Math.floor(s * W / S), x1 = Math.max(x0 + 1, Math.floor((s + 1) * W / S));
+    for (let r = 0; r < R; r++) {
+      const y0 = Math.floor((R - 1 - r) * H / R), y1 = Math.max(y0 + 1, Math.floor((R - r) * H / R));
+      let mx = 0;
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { let l = lum[y * W + x]; if (p.invert) l = 1 - l; if (l > mx) mx = l; }
+      val[s * R + r] = mx;
+    }
+  }
+  const act = new Float32Array(S * R);               // keep the brightest `poly` cells above the threshold in each step
+  for (let s = 0; s < S; s++) {
+    const rows = [];
+    for (let r = 0; r < R; r++) if (val[s * R + r] >= p.thr) rows.push(r);
+    rows.sort((a, b) => val[s * R + b] - val[s * R + a]);
+    for (let j = 0; j < Math.min(p.poly, rows.length); j++) act[s * R + rows[j]] = val[s * R + rows[j]];
+  }
+  const vel = v => Math.max(0, Math.min(1, (v - p.thr) / Math.max(1e-6, 1 - p.thr))), notes = [];
+  for (let r = 0; r < R; r++) {
+    let s = 0;
+    while (s < S) {
+      if (act[s * R + r] > 0) {
+        let e = s, sum = 0;
+        if (p.hold) { while (e < S && act[e * R + r] > 0) { sum += act[e * R + r]; e++; } } else { sum = act[s * R + r]; e = s + 1; }
+        const n = e - s;
+        notes.push({ start: s, dur: (n - 1) + p.gate, row: r, midi: pitches[r], vel: vel(sum / n) });
+        s = e;
+      } else s++;
+    }
+  }
+  return { notes, pitches, R, steps: S };
+}
+
+const INSTR = {
+  pluck: { sustain: false, atk: 0.003, rel: 0.02, len: 1.3,
+           parts: Array.from({ length: 10 }, (_, i) => ({ r: i + 1, a: Math.pow(i + 1, -1.1), tau: 0.5 / Math.pow(i + 1, 0.55) })) },
+  bell:  { sustain: false, atk: 0.002, rel: 0.02, len: 2.4,
+           parts: [{ r: 1, a: 1, tau: 1.4 }, { r: 2, a: 0.5, tau: 1.0 }, { r: 2.76, a: 0.6, tau: 0.8 }, { r: 5.4, a: 0.3, tau: 0.5 }, { r: 8.93, a: 0.15, tau: 0.3 }] },
+  organ: { sustain: true, atk: 0.015, rel: 0.07, parts: [{ r: 1, a: 1 }, { r: 2, a: 0.55 }, { r: 3, a: 0.3 }, { r: 4, a: 0.22 }, { r: 6, a: 0.12 }] },
+  pad:   { sustain: true, atk: 0.09, rel: 0.4, parts: [{ r: 1, a: 1 }, { r: 1.004, a: 0.7 }, { r: 0.996, a: 0.7 }, { r: 2, a: 0.35 }, { r: 3, a: 0.15 }] }
+};
+function addNote(out, s0, gateS, f, amp, inst) {     // additive synthesis; wraps around the end so a loop is seamless
+  const P = INSTR[inst], n = out.length, atk = Math.max(1, P.atk * SR), rel = P.rel * SR;
+  const total = Math.floor(P.sustain ? gateS + rel : P.len * SR);
+  for (const part of P.parts) {
+    const fr = f * part.r; if (fr > SR * 0.45) continue;
+    const w = 2 * Math.PI * fr / SR;
+    for (let i = 0; i < total; i++) {
+      let env = i < atk ? i / atk : 1;
+      if (P.sustain) { if (i > gateS) env *= Math.max(0, 1 - (i - gateS) / rel); } else env *= Math.exp(-(i / SR) / part.tau);
+      out[(s0 + i) % n] += amp * part.a * env * Math.sin(w * i);
+    }
+  }
+}
+function renderNotes(notes, steps, inst, len) {
+  const out = new Float32Array(len), stepS = len / steps;
+  for (const nt of notes) addNote(out, Math.round(nt.start * stepS), nt.dur * stepS, midiFreq(nt.midi), 0.3 + 0.7 * nt.vel, inst);
+  return out;
+}
+function reverb(x, mix) {                            // small Schroeder reverb; run two passes and keep the second so the tail wraps for looping
+  if (mix <= 0) return x;
+  const n = x.length, y = new Float32Array(2 * n); y.set(x, 0); y.set(x, n);
+  const combs = [558, 594, 638, 678].map(d => ({ d, buf: new Float32Array(d), i: 0, lp: 0 }));
+  const aps = [278, 220, 170, 112].map(d => ({ d, buf: new Float32Array(d), i: 0 }));
+  const wet = new Float32Array(n);
+  for (let t = 0; t < 2 * n; t++) {
+    const inp = y[t] * 0.3; let acc = 0;
+    for (const c of combs) { const o = c.buf[c.i]; c.lp = o * 0.75 + c.lp * 0.25; c.buf[c.i] = inp + c.lp * 0.84; if (++c.i >= c.d) c.i = 0; acc += o; }
+    for (const a of aps) { const b = a.buf[a.i], o = -acc + b; a.buf[a.i] = acc + b * 0.5; if (++a.i >= a.d) a.i = 0; acc = o; }
+    if (t >= n) wet[t - n] = acc;
+  }
+  let rd = 0, rw = 0; for (let i = 0; i < n; i++) { rd += x[i] * x[i]; rw += wet[i] * wet[i]; }
+  const g = rw > 0 ? Math.sqrt(rd / rw) : 0, out = new Float32Array(n);
+  for (let i = 0; i < n; i++) out[i] = x[i] * (1 - mix) + wet[i] * g * mix;
+  return out;
+}
+// ===MUSIC-END===
+
+const $ = id => document.getElementById(id);
+
+// ---------- colour map ----------
+const LUT = new Uint8Array(256 * 3);
+(() => {
+  const stops = [[0, 0, 0, 4], [0.22, 58, 9, 99], [0.45, 140, 41, 129], [0.65, 212, 72, 66], [0.85, 252, 160, 6], [1, 252, 255, 164]];
+  for (let i = 0; i < 256; i++) {
+    const t = i / 255; let s = 0; while (s < stops.length - 2 && t > stops[s + 1][0]) s++;
+    const a = stops[s], b = stops[s + 1], u = (t - a[0]) / (b[0] - a[0]);
+    for (let c = 0; c < 3; c++) LUT[i * 3 + c] = Math.round(a[c + 1] + (b[c + 1] - a[c + 1]) * u);
+  }
+})();
+
+// ---------- state ----------
+const img = new Float32Array(F * B);          // what the user drew: brightness 0..1 per time-frequency cell
+const analysisImg = new Float32Array(F * B);  // re-analysis of the synthesized sound
+let imgVersion = 0;
+let rec = null;                               // unit-length phase of a loaded recording {re, im}
+let cache = null;                             // last synthesis {key, version, data, mm}
+let synthToken = 0;
+let tab = 'paint';                            // 'paint' or 'image'
+let paintSave = null;                         // Part 1 state kept while Part 2 is open
+let lum = null;                               // uploaded image as luminance, F x B (row 0 = top)
+let recSignal = null, origData = null;        // loaded recording (raw, and normalized for playback)
+let recPristine = false;                      // true while the picture is still the unedited recording
+
+function syncRecUI() {
+  $('optOrig').disabled = !rec; $('playOrig').hidden = !origData;
+  if (!rec && $('mode').value === 'original') { $('mode').value = 'gl'; updateModeUI(); }
+  syncModeButtons();
+}
+function syncModeButtons() {
+  const m = $('mode').value;
+  document.querySelectorAll('#modeBtns button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+  $('btnOrig').disabled = !rec;
+}
+
+function makeView(canvas) {
+  canvas.width = F; canvas.height = B;
+  const ctx = canvas.getContext('2d');
+  return { ctx, id: ctx.createImageData(F, B) };
+}
+function drawView(view, arr) {
+  const d = view.id.data;
+  for (let b = 0; b < B; b++) {
+    let p = (B - 1 - b) * F * 4;
+    for (let f = 0; f < F; f++) {
+      let v = arr[f * B + b]; v = v < 0 ? 0 : (v > 1 ? 1 : v);
+      const li = ((v * 255 + 0.5) | 0) * 3;
+      d[p] = LUT[li]; d[p + 1] = LUT[li + 1]; d[p + 2] = LUT[li + 2]; d[p + 3] = 255; p += 4;
+    }
+  }
+  view.ctx.putImageData(view.id, 0, 0);
+}
+const cA = $('cA'), cB = $('cB');
+const viewA = makeView(cA), viewB = makeView(cB);
+let redrawQueued = false;
+function queueRedraw() { if (redrawQueued) return; redrawQueued = true; requestAnimationFrame(() => { redrawQueued = false; drawView(viewA, img); }); }
+
+// axis labels
+function addAxes(plot) {
+  for (let hz = 0; hz <= 10000; hz += 2000) {
+    const d = document.createElement('div'); d.className = 'ytick';
+    d.style.top = (100 * (1 - (hz * N / SR) / (B - 1))) + '%'; d.textContent = hz === 0 ? '0 Hz' : (hz / 1000) + ' kHz'; plot.appendChild(d);
+  }
+  for (let t = 0; t <= 3.5; t += 0.5) {
+    const x = (t * SR - (N - HOP) / 2) / (F * HOP); if (x < 0 || x > 1) continue;
+    const d = document.createElement('div'); d.className = 'xtick'; d.style.left = (100 * x) + '%'; d.textContent = t + ' s'; plot.appendChild(d);
+  }
+}
+addAxes($('plotA')); addAxes($('plotB'));
+
+// ---------- brushes ----------
+let asp = 1;
+function updateAsp() { const r = cA.getBoundingClientRect(); asp = r.width > 0 && r.height > 0 ? (r.width / F) / (r.height / B) : 1; }
+window.addEventListener('resize', updateAsp);
+
+function getBrush() {
+  return { tool: document.querySelector('input[name=tool]:checked').value, r: +$('size').value,
+           s: +$('strength').value / 100, roll: +$('roll').value / 10 };
+}
+function stampSoft(f0, b0, rT, rB, s, mode) {
+  const fa = Math.max(0, Math.floor(f0 - rT)), fb = Math.min(F - 1, Math.ceil(f0 + rT));
+  const ba = Math.max(0, Math.floor(b0 - rB)), bb = Math.min(B - 1, Math.ceil(b0 + rB));
+  for (let f = fa; f <= fb; f++) {
+    const dx = (f - f0) / rT;
+    for (let b = ba; b <= bb; b++) {
+      const dy = (b - b0) / rB, d = Math.sqrt(dx * dx + dy * dy);
+      if (d >= 1) continue;
+      const fall = 0.5 + 0.5 * Math.cos(Math.PI * d), i = f * B + b;
+      if (mode === 'erase') img[i] *= (1 - fall);
+      else { let v = s * fall; if (mode === 'noise') v *= 0.3 + 0.7 * Math.random(); if (v > img[i]) img[i] = v; }
+    }
+  }
+}
+function stamp(f, b, br) {
+  const rT = br.r, rB = br.r * asp;
+  if (br.tool === 'harm') {
+    for (let k = 1; k <= 60; k++) {
+      const bk = b * k; if (bk > B - 1) break;
+      const v = br.s - br.roll * Math.log10(k) / 3;       // overtone k is quieter by roll*20*log10(k) dB
+      if (v > 0.02) stampSoft(f, bk, rT, Math.max(rB, 1.5), v, 'max');
+    }
+  } else stampSoft(f, b, rT, rB, br.s, br.tool === 'soft' ? 'max' : br.tool);
+}
+function stampLine(a, b, br) {
+  const n = Math.min(500, Math.max(1, Math.ceil(Math.max(Math.abs(b.f - a.f) / (br.r * 0.5), Math.abs(b.b - a.b) / (br.r * asp * 0.5)))));
+  for (let i = 0; i <= n; i++) { const t = i / n; stamp(a.f + (b.f - a.f) * t, a.b + (b.b - a.b) * t, br); }
+}
+
+function markStale() {
+  cB.classList.add('stale'); $('meterWrap').classList.add('stale');
+  clearStatus();
+}
+function touched() { imgVersion++; recPristine = false; markStale(); queueRedraw(); }
+
+let drawing = false, last = null;
+function pos(e) { const r = cA.getBoundingClientRect(); return { f: (e.clientX - r.left) / r.width * F, b: (1 - (e.clientY - r.top) / r.height) * (B - 1) }; }
+cA.addEventListener('pointerdown', e => { if (tab !== 'paint') return; pushUndo(); e.preventDefault(); updateAsp(); cA.setPointerCapture(e.pointerId); drawing = true; last = pos(e); stamp(last.f, last.b, getBrush()); touched(); });
+cA.addEventListener('pointermove', e => {
+  const p = pos(e);
+  $('hover').textContent = 't = ' + (Math.max(0, p.f) * HOP / SR).toFixed(2) + ' s' + (tab === 'score' ? '' : '   ·   f = ' + Math.round(Math.max(0, p.b) * SR / N) + ' Hz');
+  if (!drawing) return; stampLine(last, p, getBrush()); last = p; touched();
+});
+const endDraw = () => { drawing = false; };
+cA.addEventListener('pointerup', endDraw); cA.addEventListener('pointercancel', endDraw);
+
+// ---------- loading sounds ----------
+function setRecording(x) {
+  const Yre = new Float32Array(F * B), Yim = new Float32Array(F * B);
+  stft(x, Yre, Yim);
+  let mx = 0; const mag = new Float32Array(F * B);
+  for (let i = 0; i < F * B; i++) { mag[i] = Math.sqrt(Yre[i] * Yre[i] + Yim[i] * Yim[i]); if (mag[i] > mx) mx = mag[i]; }
+  rec = { re: new Float32Array(F * B), im: new Float32Array(F * B) };
+  for (let i = 0; i < F * B; i++) {
+    img[i] = mx > 0 ? magToV(mag[i] / mx * REF) : 0;
+    if (mag[i] > 1e-9) { rec.re[i] = Yre[i] / mag[i]; rec.im[i] = Yim[i] / mag[i]; } else { rec.re[i] = 1; rec.im[i] = 0; }
+  }
+  recSignal = x;
+  let pk = 0; for (let i = 0; i < L; i++) pk = Math.max(pk, Math.abs(x[i]));
+  origData = new Float32Array(L);
+  for (let i = 0; i < L; i++) { let w = 1; if (i < 256) w = i / 256; else if (i > L - 256) w = (L - i) / 256; origData[i] = x[i] * (0.8 / (pk || 1)) * w; }
+  syncRecUI(); $('mode').value = 'original'; updateModeUI();
+  touched(); drawView(viewA, img); recPristine = true;
+}
+function exampleSignal() {
+  const x = new Float32Array(L);
+  const note = (start, dur, f, gain) => {
+    const s0 = Math.floor(start * SR), s1 = Math.min(L, Math.floor((start + dur) * SR));
+    for (let h = 1; h <= 14 && f * h < 9500; h++) {
+      const amp = gain / Math.pow(h, 1.15), w = 2 * Math.PI * f * h / SR;
+      for (let s = s0; s < s1; s++) { const t = (s - s0) / SR; x[s] += amp * (1 - Math.exp(-t / 0.01)) * Math.exp(-t / 0.7) * Math.sin(w * s); }
+    }
+  };
+  note(0.10, 0.9, 261.63, 1); note(0.75, 0.9, 329.63, 1);
+  note(1.35, 1.6, 392.00, 0.8); note(1.35, 1.6, 493.88, 0.7); note(1.35, 1.6, 587.33, 0.6);
+  let prev = 0; const s0 = Math.floor(2.9 * SR);
+  for (let s = s0; s < L; s++) { const n = Math.random() * 2 - 1, hp = n - prev; prev = n; x[s] += 0.5 * Math.exp(-(s - s0) / SR / 0.06) * hp; }
+  let pk = 0; for (let i = 0; i < L; i++) pk = Math.max(pk, Math.abs(x[i]));
+  for (let i = 0; i < L; i++) x[i] *= 0.8 / (pk || 1);
+  return x;
+}
+function exampleDrawing() {
+  clearAll(); updateAsp();
+  const hz = h => h * N / SR;
+  const sk = (a, b, br) => stampLine(a, b, Object.assign({ tool: 'harm', r: 1.5, s: 0.92, roll: 1.1 }, br));
+  sk({ f: 12, b: hz(261) }, { f: 100, b: hz(261) });
+  sk({ f: 108, b: hz(330) }, { f: 190, b: hz(330) });
+  sk({ f: 200, b: hz(196) }, { f: 290, b: hz(440) }, { r: 1.2 });
+  stampLine({ f: 150, b: 200 }, { f: 154, b: 480 }, { tool: 'noise', r: 4, s: 0.85, roll: 0 });
+  touched(); drawView(viewA, img);
+  clearStatus();
+}
+function clearAll() {
+  img.fill(0); rec = null; recSignal = null; origData = null; recPristine = false; cache = null; syncRecUI();
+  updateModeUI(); $('ph').style.display = 'flex'; analysisImg.fill(0); drawView(viewB, analysisImg); $('meterWrap').hidden = true; imgVersion++; drawView(viewA, img);
+}
+$('clear').onclick = () => { stopPlayback(); pushUndo(); clearAll(); clearStatus(); };
+$('exDraw').onclick = () => { stopPlayback(); pushUndo(); exampleDrawing(); };
+$('exRec').onclick = () => { stopPlayback(); pushUndo(); setRecording(exampleSignal()); clearStatus(); };
+$('file').addEventListener('change', async e => {
+  const file = e.target.files[0]; if (!file) return;
+  try {
+    stopPlayback(); ensureCtx(); setStatus('Decoding ' + file.name + '…');
+    const buf = await actx.decodeAudioData(await file.arrayBuffer());
+    const len = Math.min(L, Math.ceil(buf.duration * SR));
+    const off = new OfflineAudioContext(1, len, SR), src = off.createBufferSource();
+    src.buffer = buf; src.connect(off.destination); src.start();
+    const rendered = await off.startRendering();
+    const x = new Float32Array(L); x.set(rendered.getChannelData(0).subarray(0, len));
+    pushUndo(); setRecording(x);
+    clearStatus();
+  } catch (err) { setStatus('Could not read that audio file. Try a WAV or MP3.'); }
+  e.target.value = '';
+});
+
+// ---------- synthesis ----------
+function setStatus(html) { $('status').innerHTML = html; }
+function clearStatus() { $('status').innerHTML = ''; }
+function imgToMag() { const M = new Float32Array(F * B); for (let i = 0; i < M.length; i++) M[i] = vToMag(img[i]); return M; }
+const tick = () => new Promise(r => setTimeout(r, 0));
+
+async function ensureSynth() {
+  const mode = $('mode').value, iters = +$('iters').value, mom = $('mom').checked;
+  const tonal = $('tonal').checked, peaksN = +$('peaks').value, snapOn = tonal && $('snap').checked;
+  const tonalKey = tonal ? [peaksN, snapOn, $('keySel').value, $('scaleSel').value].join(',') : 0;
+  const key = ['spec', imgVersion, mode, mode === 'gl' ? iters : 0, mode === 'gl' ? mom : 0, tonalKey].join('|');
+  if (cache && cache.key === key) return true;
+  let M = imgToMag();
+  if (tonal) M = tonalize(M, peaksN, snapOn ? makeSnap(+$('keySel').value, $('scaleSel').value) : null);
+  let energy = 0; for (let i = 0; i < M.length; i++) energy += M[i];
+  if (energy === 0) { setStatus('The canvas is empty. Draw something first, or load an example.'); return false; }
+  const token = ++synthToken, version = imgVersion, t0 = performance.now();
+  const Xre = new Float32Array(F * B), Xim = new Float32Array(F * B);
+  const useOrig = mode === 'original' && rec;
+  for (let f = 0; f < F; f++) for (let k = 0; k < B; k++) {
+    const i = f * B + k;
+    if (mode === 'aligned') { Xre[i] = (k & 1) ? -M[i] : M[i]; Xim[i] = 0; }
+    else if (useOrig) { Xre[i] = M[i] * rec.re[i]; Xim[i] = M[i] * rec.im[i]; }
+    else { const ph = Math.random() * 2 * Math.PI; Xre[i] = M[i] * Math.cos(ph); Xim[i] = M[i] * Math.sin(ph); }
+  }
+  let outRe = Xre, outIm = Xim;
+  if (mode === 'gl') {
+    const s = glInit(M, Xre, Xim), alpha = mom ? 0.99 : 0;
+    for (let n = 1; n <= iters; n++) {
+      glStep(s, alpha);
+      if (n % 3 === 0 || n === iters) {
+        setStatus('Griffin-Lim: iteration ' + n + ' of ' + iters + ' &middot; mismatch ' + s.mm.toFixed(1) + ' dB');
+        await tick(); if (token !== synthToken) return false;
+      }
+    }
+    outRe = s.tre; outIm = s.tim;
+  }
+  const y = istft(outRe, outIm);
+  const Yre = new Float32Array(F * B), Yim = new Float32Array(F * B);
+  stft(y, Yre, Yim);
+  const mm = mismatchDb(Yre, Yim, M);
+  for (let i = 0; i < F * B; i++) analysisImg[i] = magToV(Math.sqrt(Yre[i] * Yre[i] + Yim[i] * Yim[i]));
+  drawView(viewB, analysisImg); $('ph').style.display = 'none';
+  let pk = 0; for (let i = 0; i < L; i++) pk = Math.max(pk, Math.abs(y[i]));
+  const g = 0.8 / (pk || 1), data = new Float32Array(L), fade = 256;
+  for (let i = 0; i < L; i++) { let w = 1; if (i < fade) w = i / fade; else if (i > L - fade) w = (L - i) / fade; data[i] = y[i] * g * w; }
+  cache = { key, version, data, mm };
+  $('meterWrap').hidden = false; $('meterWrap').classList.toggle('stale', version !== imgVersion);
+  $('meterFill').style.width = Math.round(100 * Math.max(0, Math.min(1, -mm / 30))) + '%'; $('meterVal').textContent = mm.toFixed(1) + ' dB';
+  cB.classList.toggle('stale', version !== imgVersion);
+  let verdict = mm < -20 ? 'Very close: your drawing is nearly a real sound.' :
+                mm < -8 ? 'Partly consistent: some of what you drew can’t exist as a real sound.' :
+                          'Far apart: as drawn, this picture is not the spectrogram of any real sound, so the sound is only loosely like it.';
+  setStatus('<b>Mismatch between ' + (tonal ? 'the cleaned-up picture' : 'your drawing') + ' and the sound you hear: ' + mm.toFixed(1) + ' dB</b> (lower is closer; 0 dB is as far as it gets). ' + verdict +
+            (rec && recPristine ? ' <b>Full cycle:</b> this is your unedited recording, turned into a picture and back into sound. Use <b>Play original recording</b> to compare.' : '') +
+            ' <span style="color:var(--muted)">(' + ((performance.now() - t0) / 1000).toFixed(1) + ' s)</span>');
+  return true;
+}
+
+// ---------- playback ----------
+let actx = null, srcNode = null, playStart = 0, playing = false, raf = 0;
+function ensureCtx() {
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state === 'suspended') actx.resume();
+}
+const heads = [...document.querySelectorAll('.playhead')];
+function stopPlayback() {
+  if (srcNode) { srcNode.onended = null; try { srcNode.stop(); } catch (e) {} srcNode = null; }
+  playing = false; cancelAnimationFrame(raf); heads.forEach(h => h.style.display = 'none');
+  $('play').innerHTML = '&#9654; Play';
+}
+function startPlayback(data, looping) {
+  const buf = actx.createBuffer(1, L, SR); buf.copyToChannel(data, 0);
+  srcNode = actx.createBufferSource(); srcNode.buffer = buf; srcNode.loop = !!looping; srcNode.connect(actx.destination);
+  srcNode.onended = stopPlayback; srcNode.start(); playStart = actx.currentTime; playing = true;
+  $('play').innerHTML = '&#9632; Stop'; heads.forEach(h => h.style.display = 'block');
+  const loop = () => {
+    if (!playing) return;
+    let s = (actx.currentTime - playStart) * SR; if (looping) s %= L;
+    const pct = Math.max(0, Math.min(1, (s - (N - HOP) / 2) / (F * HOP))) * 100;
+    heads.forEach(h => h.style.left = pct + '%'); raf = requestAnimationFrame(loop);
+  };
+  loop();
+}
+let busy = false;
+async function onPlay() {
+  if (busy || tab === 'home') return;
+  if (playing) { stopPlayback(); return; }
+  ensureCtx(); busy = true; $('play').disabled = true; $('play').textContent = 'Working…';
+  try {
+    if (tab === 'score' ? await ensureScoreSynth() : await ensureSynth()) startPlayback(cache.data, tab === 'score' && $('scLoop').checked);
+  } finally { busy = false; $('play').disabled = false; if (!playing) $('play').innerHTML = '&#9654; Play'; }
+}
+$('play').onclick = onPlay;
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && tab === 'paint') { e.preventDefault(); undo(); return; }
+  if (e.code === 'Space' && tab !== 'home' && !/^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(e.target.tagName)) { e.preventDefault(); onPlay(); }
+});
+
+// ---------- save ----------
+$('save').onclick = async () => {
+  if (busy) return; busy = true;
+  try {
+    if (!(tab === 'score' ? await ensureScoreSynth() : await ensureSynth())) return;
+    const n = L, buf = new ArrayBuffer(44 + n * 2), dv = new DataView(buf);
+    const wr = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+    wr(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); wr(8, 'WAVE'); wr(12, 'fmt '); dv.setUint32(16, 16, true);
+    dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, SR, true); dv.setUint32(28, SR * 2, true);
+    dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); wr(36, 'data'); dv.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) dv.setInt16(44 + i * 2, Math.max(-1, Math.min(1, cache.data[i])) * 32767, true);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+    a.download = 'painted-sound.wav'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  } finally { busy = false; }
+};
+
+// ---------- mode UI ----------
+const MODE_TEXT = {
+  random: 'Your strengths with random phase. Every frequency is the right loudness, but the waves don’t line up from one slice to the next, so the sound is rough and the re-analysis smears away from your drawing.',
+  aligned: 'Every wave starts at the same point in each slice. The result is a pulse train at the slice rate (about 86 per second), which is why it buzzes whatever you draw.',
+  gl: 'Start from random phase, then repeat: build a sound, re-analyse it, keep the new phase, restore your strengths. More iterations make the picture more like a real sound. Try 1, 10 and 100.',
+  original: 'Reuses the phase of the recording you loaded. Parts you didn’t touch sound like the original; parts you edited get the old phase with your new strengths.'
+};
+function updateModeUI() { const m = $('mode').value; $('modeinfo').textContent = MODE_TEXT[m]; $('glControls').hidden = m !== 'gl'; syncModeButtons(); }
+$('mode').addEventListener('change', () => { updateModeUI(); stopPlayback(); });
+$('iters').addEventListener('input', () => { $('itersOut').textContent = $('iters').value; });
+
+// ---------- full-cycle tools ----------
+$('playOrig').onclick = () => {
+  if (!origData) return;
+  if (playing) { stopPlayback(); return; }
+  ensureCtx(); startPlayback(origData);
+};
+$('savePng').onclick = () => {
+  const c = document.createElement('canvas'); c.width = F; c.height = B;
+  const x = c.getContext('2d'), id = x.createImageData(F, B);
+  for (let b = 0; b < B; b++) for (let f = 0; f < F; f++) {
+    const g = (Math.min(1, Math.max(0, img[f * B + b])) * 255 + 0.5) | 0, p = ((B - 1 - b) * F + f) * 4;
+    id.data[p] = id.data[p + 1] = id.data[p + 2] = g; id.data[p + 3] = 255;
+  }
+  x.putImageData(id, 0, 0);
+  c.toBlob(blob => {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'spectrogram.png';
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }, 'image/png');
+};
+
+// ---------- Part 2: image to sound ----------
+let meanLum = 0;
+function readImageSource(src) {                        // src: <img> or <canvas>; stretched to F x B, flattened onto white
+  const c = document.createElement('canvas'); c.width = F; c.height = B;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.fillStyle = '#fff'; x.fillRect(0, 0, F, B); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, F, B);
+  const d = x.getImageData(0, 0, F, B).data; lum = new Float32Array(F * B); let sum = 0;
+  for (let i = 0; i < F * B; i++) { const l = (0.299 * d[4 * i] + 0.587 * d[4 * i + 1] + 0.114 * d[4 * i + 2]) / 255; lum[i] = l; sum += l; }
+  meanLum = sum / (F * B);
+}
+function updateOutputs() {
+  $('lowOut').textContent = $('lowHz').value + ' Hz'; $('highOut').textContent = $('highHz').value + ' Hz';
+  $('floorOut').textContent = $('floorSl').value + '%'; $('gammaOut').textContent = (+$('gammaSl').value).toFixed(1);
+}
+function applyImage() {
+  rec = null; recSignal = null; origData = null; syncRecUI();
+  img.fill(0);
+  if (lum) {
+    let low = +$('lowHz').value, high = +$('highHz').value;
+    if (high <= low + 50) high = low + 50;
+    const logS = $('scale').value === 'log', inv = $('invert').checked, floor = +$('floorSl').value / 100, gam = +$('gammaSl').value;
+    const lo = Math.max(low, 20);
+    for (let b = 0; b < B; b++) {
+      const freq = b * SR / N;
+      const u = logS ? Math.log(Math.max(freq, 1e-3) / lo) / Math.log(high / lo) : (freq - low) / (high - low);
+      if (!(u >= 0 && u <= 1)) continue;
+      const row = (1 - u) * (B - 1), r0 = Math.floor(row), r1 = Math.min(B - 1, r0 + 1), t = row - r0;
+      for (let f = 0; f < F; f++) {
+        let l = lum[r0 * F + f] * (1 - t) + lum[r1 * F + f] * t;
+        if (inv) l = 1 - l;
+        let v = (l - floor) / (1 - floor);
+        img[f * B + b] = v <= 0 ? 0 : Math.pow(Math.min(v, 1), gam);
+      }
+    }
+  }
+  touched();
+  if (lum) clearStatus();
+  drawView(viewA, img);
+}
+function applyPreset() {
+  if ($('preset').value === 'spec') {
+    $('scale').value = 'lin'; $('lowHz').value = 0; $('highHz').value = SR / 2; $('invert').checked = false; $('floorSl').value = 0; $('gammaSl').value = 1;
+  } else {
+    $('scale').value = 'log'; $('lowHz').value = 110; $('highHz').value = 6000; $('floorSl').value = 15; $('gammaSl').value = 1;
+    $('invert').checked = lum ? meanLum > 0.55 : false;
+  }
+  updateOutputs(); applyImage();
+}
+function resetAnalysis() { analysisImg.fill(0); drawView(viewB, analysisImg); $('ph').style.display = 'flex'; cB.classList.remove('stale'); $('meterWrap').hidden = true; }
+function ingestImage(src, name, w, h) {
+  stopPlayback(); readImageSource(src);
+  const info = name + ' (' + w + '×' + h + ')';
+  $('imgInfo').textContent = info; $('imgInfo3').textContent = info;
+  if ($('preset').value === 'photo') $('invert').checked = meanLum > 0.55;
+  $('scInvert').checked = meanLum > 0.55;
+  if (tab === 'score') scoreChanged(); else applyImage();
+  resetAnalysis();
+}
+function handleImageFile(file) {
+  if (!file) return;
+  const url = URL.createObjectURL(file), im = new Image();
+  im.onload = () => { ingestImage(im, file.name.replace(/[<>&]/g, ''), im.naturalWidth, im.naturalHeight); URL.revokeObjectURL(url); };
+  im.onerror = () => { setStatus('Could not read that image. Try a PNG or JPG.'); URL.revokeObjectURL(url); };
+  im.src = url;
+}
+$('imgFile').addEventListener('change', e => { handleImageFile(e.target.files[0]); e.target.value = ''; });
+$('imgFile3').addEventListener('change', e => { handleImageFile(e.target.files[0]); e.target.value = ''; });
+function makeSpiralCanvas() {
+  const c = document.createElement('canvas'); c.width = 600; c.height = 400; const x = c.getContext('2d');
+  x.fillStyle = '#000'; x.fillRect(0, 0, 600, 400); x.strokeStyle = '#fff'; x.lineWidth = 9; x.lineCap = 'round';
+  x.beginPath(); for (let a = 0; a < 6 * Math.PI; a += 0.05) { const r = 6 + a * 9.5, px = 300 + r * Math.cos(a) * 1.4, py = 200 + r * Math.sin(a); a === 0 ? x.moveTo(px, py) : x.lineTo(px, py); } x.stroke();
+  x.lineWidth = 5; x.beginPath(); x.moveTo(20, 380); x.lineTo(580, 30); x.stroke();
+  return c;
+}
+$('exImg').onclick = () => {
+  const c = makeSpiralCanvas();
+  if ($('preset').value !== 'photo') { $('preset').value = 'photo'; applyPresetNoApply(); }
+  ingestImage(c, 'example spiral', 600, 400);
+};
+function makeScoreCanvas() {                            // dots forming a melody over a long low bar
+  const c = document.createElement('canvas'); c.width = 600; c.height = 400; const x = c.getContext('2d');
+  x.fillStyle = '#000'; x.fillRect(0, 0, 600, 400); x.fillStyle = '#fff';
+  for (let i = 0; i < 16; i++) { const px = 22 + i * 36, py = 150 + 95 * Math.sin(i * 0.65) - (i % 4 === 0 ? 30 : 0); x.beginPath(); x.arc(px, py, 13, 0, 2 * Math.PI); x.fill(); }
+  x.fillRect(10, 335, 300, 22); x.fillRect(320, 300, 270, 22);
+  return c;
+}
+$('exImg3').onclick = () => {
+  const c = makeScoreCanvas();
+  ingestImage(c, 'example score image', 600, 400);
+};
+function applyPresetNoApply() { $('scale').value = 'log'; $('lowHz').value = 110; $('highHz').value = 6000; $('floorSl').value = 15; $('gammaSl').value = 1; updateOutputs(); }
+$('preset').addEventListener('change', applyPreset);
+['scale', 'invert', 'lowHz', 'highHz', 'floorSl', 'gammaSl'].forEach(id => $(id).addEventListener('input', () => { updateOutputs(); applyImage(); }));
+
+// ---------- Part 3: image as music ----------
+let sc = null;                                         // current score {notes, pitches, R, steps}
+function scoreParams() {
+  const inst = $('scInst').value;
+  return { steps: +$('scSteps').value, key: +$('keySel').value, scale: $('scaleSel').value, lowC: +$('scLow').value, octs: +$('scOct').value,
+           thr: +$('scThr').value / 100, poly: +$('scPoly').value, gate: +$('scGate').value / 100,
+           hold: $('scHold').checked && INSTR[inst].sustain, invert: $('scInvert').checked, inst };
+}
+function buildScore() {
+  const p = scoreParams();
+  $('scHold').disabled = !INSTR[p.inst].sustain;
+  $('scBpm').textContent = '≈ ' + Math.round(60 * p.steps / (4 * (L / SR))) + ' BPM as sixteenth notes';
+  $('scThrOut').textContent = $('scThr').value + '%'; $('scPolyOut').textContent = $('scPoly').value;
+  $('scGateOut').textContent = $('scGate').value + '%'; $('scRevOut').textContent = $('scRev').value + '%';
+  sc = lum ? buildScoreNotes(lum, F, B, p) : null;
+  if (sc) sc.p = p;
+}
+function drawScore() {
+  const ctx = viewA.ctx; ctx.fillStyle = '#0b0d10'; ctx.fillRect(0, 0, F, B);
+  document.querySelectorAll('#plotA .ntick').forEach(e => e.remove());
+  if (!sc) { return; }
+  const R = sc.R, rh = B / R, key = sc.p.key;
+  for (let r = 0; r < R; r++) {
+    const y = B - (r + 1) * rh, root = ((sc.pitches[r] - key) % 12 + 12) % 12 === 0;
+    ctx.fillStyle = root ? '#1c2430' : (r % 2 ? '#10141a' : '#131820'); ctx.fillRect(0, y, F, rh);
+    const d = document.createElement('div'); d.className = 'ntick'; d.style.top = (100 * (1 - (r + 0.5) / R)) + '%';
+    d.textContent = (R <= 18 || root) ? noteName(sc.pitches[r]) : ''; $('plotA').appendChild(d);
+  }
+  ctx.fillStyle = '#252e3a'; for (let s = 0; s < sc.steps; s += 4) ctx.fillRect(Math.round(s / sc.steps * F), 0, 1, B);
+  for (const n of sc.notes) {
+    const li = ((0.4 + 0.6 * n.vel) * 255 | 0) * 3;
+    ctx.fillStyle = 'rgb(' + LUT[li] + ',' + LUT[li + 1] + ',' + LUT[li + 2] + ')';
+    ctx.fillRect(n.start / sc.steps * F, B - (n.row + 1) * rh + 1, Math.max(2, n.dur / sc.steps * F - 1), Math.max(2, rh - 2));
+  }
+}
+function scoreChanged() {
+  imgVersion++; cache = null; buildScore(); drawScore();
+  if (lum && !(sc && sc.notes.length)) setStatus('No notes yet: lower the <b>note threshold</b> or toggle <b>Dark = loud</b>.');
+  else clearStatus();
+}
+async function ensureScoreSynth() {
+  if (!lum) { setStatus('Upload an image or press <b>Example score image</b> first.'); return false; }
+  const key = 'score|' + imgVersion;
+  if (cache && cache.key === key) return true;
+  if (!sc || !sc.notes.length) { setStatus('No notes to play: lower the <b>note threshold</b> or toggle <b>Dark = loud</b>.'); return false; }
+  const t0 = performance.now();
+  setStatus('Rendering ' + sc.notes.length + ' notes…'); await tick();
+  let y = renderNotes(sc.notes, sc.steps, sc.p.inst, L);
+  y = reverb(y, +$('scRev').value / 100);
+  let pk = 0; for (let i = 0; i < L; i++) pk = Math.max(pk, Math.abs(y[i]));
+  const g = 0.8 / (pk || 1), data = new Float32Array(L); for (let i = 0; i < L; i++) data[i] = y[i] * g;
+  const Yre = new Float32Array(F * B), Yim = new Float32Array(F * B); stft(data, Yre, Yim);
+  let mx = 0; const mag = new Float32Array(F * B);
+  for (let i = 0; i < F * B; i++) { mag[i] = Math.sqrt(Yre[i] * Yre[i] + Yim[i] * Yim[i]); if (mag[i] > mx) mx = mag[i]; }
+  for (let i = 0; i < F * B; i++) analysisImg[i] = magToV(mag[i] / (mx || 1) * REF);
+  drawView(viewB, analysisImg); $('ph').style.display = 'none'; cB.classList.remove('stale');
+  cache = { key, version: imgVersion, data };
+  let maxPoly = 0; for (let s = 0; s < sc.steps; s++) { let c = 0; for (const n of sc.notes) if (n.start <= s && s < n.start + Math.max(1, Math.ceil(n.dur))) c++; maxPoly = Math.max(maxPoly, c); }
+  setStatus('<b>' + sc.notes.length + ' notes</b> in ' + noteName(sc.pitches[0]) + '–' + noteName(sc.pitches[sc.R - 1]) + ' (' + ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'][sc.p.key] + ' ' + $('scaleSel').selectedOptions[0].text.toLowerCase() + '), up to ' + maxPoly + ' sounding at once. The top picture is the score; the bottom is the spectrogram of the sound it became. ' +
+            '<span style="color:var(--muted)">(' + ((performance.now() - t0) / 1000).toFixed(1) + ' s)</span>');
+  return true;
+}
+['scSteps', 'scLow', 'scOct', 'scInst', 'scHold', 'scInvert', 'scThr', 'scPoly', 'scGate', 'scRev'].forEach(id => $(id).addEventListener('input', () => { if (tab === 'score') scoreChanged(); }));
+$('scLoop').addEventListener('input', () => { if (!$('scLoop').checked && playing && srcNode) srcNode.loop = false; else if (playing && srcNode) srcNode.loop = true; });
+
+// ---------- tonal clean-up (Parts 1 and 2) ----------
+function tonalChanged() {
+  $('peaksOut').textContent = $('peaks').value; $('snap').disabled = !$('tonal').checked;
+  if (tab !== 'score') clearStatus();
+}
+['tonal', 'peaks', 'snap'].forEach(id => $(id).addEventListener('input', tonalChanged));
+['keySel', 'scaleSel'].forEach(id => $(id).addEventListener('input', () => { if (tab === 'score') scoreChanged(); else if ($('tonal').checked && $('snap').checked) tonalChanged(); }));
+
+// ---------- tabs ----------
+const TAB_TEXT = {
+  paint: ['1. What you drew', '(magnitude only, no phase)'],
+  image: ['1. Your image, read as a spectrogram', '(brightness = loudness, no phase)'],
+  score: ['1. The score your image became', '(rows are notes of the scale, columns are steps)']
+};
+function setTab(t) {
+  if (t === tab) return;
+  stopPlayback();
+  if (tab === 'paint') paintSave = { img: Float32Array.from(img), rec, recSignal, origData, recPristine };
+  tab = t;
+  for (const [id, name] of [['tabHome', 'home'], ['tabPaint', 'paint'], ['tabImage', 'image'], ['tabScore', 'score']]) {
+    $(id).classList.toggle('active', t === name); $(id).setAttribute('aria-selected', t === name);
+  }
+  $('panelPaint').hidden = t !== 'paint'; $('panelImage').hidden = t !== 'image'; $('panelScore').hidden = t !== 'score';
+  $('panelHome').hidden = t !== 'home'; $('appBody').hidden = t === 'home';
+  if (t === 'home') return;
+  $('phaseRows').hidden = t === 'score'; $('tonalRow').hidden = t === 'score'; $('savePng').hidden = t === 'score'; $('common').hidden = t === 'score';
+  if (t === 'score') $('scoreControls').insertBefore($('keyRow'), $('scSoundRow')); else $('common').insertBefore($('keyRow'), $('tonalRow'));
+  $('legendText').textContent = t === 'score' ? 'Time \u2192 (steps)   Pitch \u2191 (notes of the scale)   Brightness = how hard each note is played' : 'Time \u2192   Pitch \u2191   Brightness = loudness';
+  $('hTop').textContent = TAB_TEXT[t][0]; $('hTopHint').textContent = TAB_TEXT[t][1];
+  $('plotA').classList.toggle('score', t === 'score'); cA.style.cursor = t === 'paint' ? 'crosshair' : 'default';
+  document.querySelectorAll('#plotA .ntick').forEach(e => e.remove());
+  if (t === 'score') { rec = null; recSignal = null; origData = null; recPristine = false; imgVersion++; cache = null; buildScore(); drawScore(); }
+  else {
+    if (t === 'image') { rec = null; recSignal = null; origData = null; recPristine = false; if (lum) applyImage(); else img.fill(0); }
+    else if (paintSave) { img.set(paintSave.img); ({ rec, recSignal, origData, recPristine } = paintSave); }
+    else img.fill(0);
+    drawView(viewA, img);
+  }
+  syncRecUI(); imgVersion++; cache = null; resetAnalysis();
+  clearStatus();
+  if (t === 'score') scoreChanged();
+}
+$('tabHome').onclick = () => setTab('home');
+$('tabPaint').onclick = () => setTab('paint');
+$('tabImage').onclick = () => setTab('image');
+$('tabScore').onclick = () => setTab('score');
+document.querySelectorAll('[data-goto]').forEach(b => b.addEventListener('click', () => { setTab(b.dataset.goto); window.scrollTo(0, 0); }));
+updateOutputs();
+
+// ---------- undo, brush cursor, read-outs, phase buttons, legend ----------
+const undoStack = [];
+function pushUndo() {
+  undoStack.push({ img: Float32Array.from(img), rec, recSignal, origData, recPristine });
+  if (undoStack.length > 25) undoStack.shift();
+  $('undo').disabled = false;
+}
+function undo() {
+  const st = undoStack.pop(); if (!st) return;
+  stopPlayback(); img.set(st.img); ({ rec, recSignal, origData, recPristine } = st);
+  syncRecUI(); imgVersion++; cache = null; markStale(); drawView(viewA, img);
+  $('undo').disabled = !undoStack.length;
+}
+$('undo').onclick = undo;
+
+const cursorEl = $('brushCursor');
+function updateCursor(e) {
+  if (tab !== 'paint') { cursorEl.style.display = 'none'; return; }
+  const r = $('plotA').getBoundingClientRect(), d = 2 * (+$('size').value) * (r.width / F);
+  cursorEl.style.width = d + 'px'; cursorEl.style.height = d + 'px';
+  cursorEl.style.left = (e.clientX - r.left) + 'px'; cursorEl.style.top = (e.clientY - r.top) + 'px'; cursorEl.style.display = 'block';
+}
+cA.addEventListener('pointermove', updateCursor);
+cA.addEventListener('pointerleave', () => { cursorEl.style.display = 'none'; });
+
+function updateBrushOutputs() {
+  $('sizeOut').textContent = String(+$('size').value); $('strengthOut').textContent = $('strength').value + '%';
+  $('rollOut').textContent = (+$('roll').value / 10).toFixed(1);
+}
+['size', 'strength', 'roll'].forEach(id => $(id).addEventListener('input', updateBrushOutputs));
+updateBrushOutputs();
+
+document.querySelectorAll('#modeBtns button').forEach(btn => btn.addEventListener('click', async () => {
+  if (busy || btn.disabled) return;
+  stopPlayback(); $('mode').value = btn.dataset.mode; updateModeUI(); await onPlay();
+}));
+
+(() => {
+  const stops = [];
+  for (let i = 0; i <= 8; i++) { const li = Math.round(i / 8 * 255) * 3; stops.push('rgb(' + LUT[li] + ',' + LUT[li + 1] + ',' + LUT[li + 2] + ') ' + (i / 8 * 100) + '%'); }
+  const g = 'linear-gradient(90deg,' + stops.join(',') + ')';
+  document.querySelectorAll('.legbar i').forEach(e => { e.style.background = g; });
+})();
+
+// ---------- start ----------
+updateModeUI(); updateAsp(); exampleDrawing(); drawView(viewB, analysisImg);
+(function homeArt() {                                  // hero banner + card thumbnails drawn from the app's own examples
+  const viewH = makeView($('heroCv')); drawView(viewH, img);
+  const th = (id, src, c1, c2) => {
+    const c = $(id), x = c.getContext('2d');
+    x.fillStyle = '#000'; x.fillRect(0, 0, c.width, c.height);
+    const ar = src.width / src.height; let w = c.width, h = w / ar; if (h < c.height) { h = c.height; w = h * ar; }
+    x.drawImage(src, (c.width - w) / 2, (c.height - h) / 2, w, h);
+    if (c1) { const g = x.createLinearGradient(0, c.height, c.width, 0); g.addColorStop(0, c1); g.addColorStop(1, c2);
+      x.globalCompositeOperation = 'multiply'; x.fillStyle = g; x.fillRect(0, 0, c.width, c.height); x.globalCompositeOperation = 'source-over'; }
+  };
+  th('th1', $('heroCv')); th('th2', makeSpiralCanvas(), '#8e2fa8', '#ffb454'); th('th3', makeScoreCanvas(), '#ffb454', '#ffd9a0');
+})();
+setTab('home');
+})();
+</script>
+</body>
+</html>
